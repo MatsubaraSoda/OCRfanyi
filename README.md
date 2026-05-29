@@ -78,7 +78,7 @@ OCRfanyi/
 │   ├── capture/
 │   │   └── screen_capture.py   # MSS 屏幕截图
 │   ├── ocr/
-│   │   └── paddle_ocr.py       # EasyOCR 引擎（历史文件名，非 PaddleOCR）
+│   │   └── easy_ocr.py         # EasyOCR 引擎
 │   └── overlay/
 │       ├── overlay_window.py   # Win32 透明浮层窗口
 │       ├── text_renderer.py    # PIL 文字渲染到 BGRA 位图

@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL, OCR_CONFIDENCE_THRESHOLD, BG_ALPHA, LANGUAGES, DEFAULT_SOURCE_LANG
 from src.capture.screen_capture import ScreenCapture
-from src.ocr.paddle_ocr import EasyOCREngine
+from src.ocr.easy_ocr import EasyOCREngine
 from src.overlay.selection_window import SelectionWindow
 from src.overlay.overlay_window import OverlayWindow
 from src.overlay.text_renderer import TextRenderer
