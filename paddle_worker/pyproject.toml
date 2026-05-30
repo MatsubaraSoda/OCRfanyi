@@ -1,0 +1,32 @@
+[project]
+name = "ocrfanyi-paddle-worker"
+version = "0.0.0"
+description = "PaddleOCR GPU worker dependencies (isolated from main .venv)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "paddlepaddle-gpu==3.3.1",
+    "paddleocr>=3.5.0",
+    "opencv-python>=4.8.0",
+    "numpy>=1.26.0",
+    # Windows：paddle 的 wheel 元数据仅在 Linux 声明 nvidia-* 依赖，Windows 需显式列出。
+    # 具体版本由 uv.lock 锁定；这里只需声明 "需要哪些包" 即可。
+    "nvidia-cudnn-cu12>=9.5,<10; sys_platform == 'win32'",
+    "nvidia-cublas-cu12; sys_platform == 'win32'",
+    "nvidia-cuda-runtime-cu12; sys_platform == 'win32'",
+    "nvidia-cufft-cu12; sys_platform == 'win32'",
+    "nvidia-curand-cu12; sys_platform == 'win32'",
+    "nvidia-cusolver-cu12; sys_platform == 'win32'",
+    "nvidia-cusparse-cu12; sys_platform == 'win32'",
+    "nvidia-nvjitlink-cu12; sys_platform == 'win32'",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+paddlepaddle-gpu = { index = "paddle-cu126" }
+
+[[tool.uv.index]]
+name = "paddle-cu126"
+url = "https://www.paddlepaddle.org.cn/packages/stable/cu126/"
+explicit = true

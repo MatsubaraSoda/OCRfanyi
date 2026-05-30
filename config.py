@@ -14,6 +14,13 @@ LANGUAGES = {
     "ja": {"label": "日语 → 中文", "ocr_list": ["ja"], "prompt_lang": "Japanese"},
 }
 DEFAULT_SOURCE_LANG = "en"
+
+OCR_BACKENDS = {
+    "easy": {"label": "EasyOCR"},
+    "paddle": {"label": "PaddleOCR"},
+}
+DEFAULT_OCR_BACKEND = "easy"
+
 OCR_CONFIDENCE_THRESHOLD = 0.2
 OCR_WORKERS = 1  # EasyOCR uses GPU internally; single instance is fine
 

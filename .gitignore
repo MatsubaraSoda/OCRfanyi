@@ -3,6 +3,7 @@ __pycache__/
 *.pyo
 .env
 .venv/
+paddle_worker/.venv/
 venv/
 *.egg-info/
 dist/

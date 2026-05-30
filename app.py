@@ -17,9 +17,17 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from concurrent.futures import ThreadPoolExecutor
 
-from config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL, FONT_PATH, LANGUAGES, DEFAULT_SOURCE_LANG
+from config import (
+    DEEPSEEK_API_KEY,
+    DEEPSEEK_BASE_URL,
+    DEEPSEEK_MODEL,
+    FONT_PATH,
+    LANGUAGES,
+    DEFAULT_SOURCE_LANG,
+    OCR_BACKENDS,
+    DEFAULT_OCR_BACKEND,
+)
 from src.capture.screen_capture import ScreenCapture
-from src.ocr.easy_ocr import EasyOCREngine
 from src.overlay.selection_window import SelectionWindow
 from src.overlay.overlay_window import OverlayWindow
 from src.overlay.focus_host import FocusHost
@@ -282,6 +290,7 @@ class App:
         self._auto_count = 0
 
         self._source_lang = DEFAULT_SOURCE_LANG
+        self._ocr_backend = DEFAULT_OCR_BACKEND
         self._switching_lang = False
         self._paused = False
         self._hk_trans_vk = 0x52
@@ -421,17 +430,27 @@ class App:
 
         self._btn_show = _mk_btn(300, 30, "显示", self._toggle_key)
 
-        # ── row 2: Language selector ──
+        # ── row 2: Language + OCR selector ──
         _ct(16, 58, "源语言:")
         lang_info = LANGUAGES[self._source_lang]
         self.lang_var = tk.StringVar(value=lang_info["label"])
         lang_combo = ttk.Combobox(self.root, textvariable=self.lang_var,
                                   values=[v["label"] for v in LANGUAGES.values()],
-                                  state="readonly", width=14,
+                                  state="readonly", width=10,
                                   font=('Microsoft YaHei', 9))
         self.lang_combo = lang_combo
         lang_combo.bind("<<ComboboxSelected>>", self._on_lang_change)
-        _cw(lang_combo, 72, 48, 140, 24)
+        _cw(lang_combo, 72, 48, 118, 24)
+
+        _ct(200, 58, "OCR:")
+        self.ocr_var = tk.StringVar(value=OCR_BACKENDS[self._ocr_backend]["label"])
+        ocr_combo = ttk.Combobox(self.root, textvariable=self.ocr_var,
+                                 values=[v["label"] for v in OCR_BACKENDS.values()],
+                                 state="readonly", width=11,
+                                 font=('Microsoft YaHei', 9))
+        self.ocr_combo = ocr_combo
+        ocr_combo.bind("<<ComboboxSelected>>", self._on_ocr_change)
+        _cw(ocr_combo, 238, 48, 118, 24)
 
         # ── row 3: Select button ──
         self.select_btn = RoundedButton(self.root, "框选翻译区域",
@@ -529,6 +548,39 @@ class App:
             self._canvas.itemconfigure(self._btn_show['id'], text="显示")
             self._btn_show['text'] = "显示"
 
+    def _create_ocr_engine(self):
+        lang_list = LANGUAGES[self._source_lang]["ocr_list"]
+        if self._ocr_backend == "paddle":
+            from src.ocr.paddle_client import PaddleOCREngine
+            return PaddleOCREngine(lang_list=lang_list)
+        from src.ocr.easy_ocr import EasyOCREngine
+        return EasyOCREngine(lang_list=lang_list)
+
+    def _dispose_ocr_engine(self, engine):
+        if engine is None:
+            return
+        close = getattr(engine, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+    def _reload_ocr(self, status_msg: str, done_status: str):
+        if self._switching_lang:
+            return
+        self._switching_lang = True
+        self.lang_combo.configure(state="disabled")
+        self.ocr_combo.configure(state="disabled")
+        self.status_var.set(status_msg)
+        self._executor.submit(self._init_ocr).add_done_callback(
+            lambda fut: self.root.after(0, self._on_ocr_reload_done, fut, done_status))
+
     def _on_lang_change(self, event=None):
         selected_label = self.lang_var.get()
         new_lang = self._source_lang
@@ -536,33 +588,52 @@ class App:
             if info["label"] == selected_label:
                 new_lang = key
                 break
-        if new_lang == self._source_lang and self.ocr_engine is not None:
+        if new_lang == self._source_lang:
             return
         self._source_lang = new_lang
-        self._switching_lang = True
-        self.lang_combo.configure(state="disabled")
-        self.status_var.set(f"正在加载 {LANGUAGES[new_lang]['label']} 模型...")
-        self._executor.submit(self._init_ocr).add_done_callback(
-            lambda fut: self.root.after(0, self._on_lang_switch_done, fut))
+
+        # Paddle：单模型已支持中日英，切换仅影响翻译 prompt。
+        if self.ocr_engine is not None and self._ocr_backend == "paddle":
+            self.status_var.set(f"已切换到 {self.lang_var.get()}")
+            return
+
+        self._reload_ocr(
+            f"正在加载 {LANGUAGES[new_lang]['label']} 模型...",
+            f"已切换到 {self.lang_var.get()}",
+        )
+
+    def _on_ocr_change(self, event=None):
+        label = self.ocr_var.get()
+        new_backend = self._ocr_backend
+        for key, info in OCR_BACKENDS.items():
+            if info["label"] == label:
+                new_backend = key
+                break
+        if new_backend == self._ocr_backend:
+            return
+        self._ocr_backend = new_backend
+        self._reload_ocr(
+            f"正在加载 {label}...",
+            f"已切换到 {label}",
+        )
 
     def _init_ocr(self):
-        new_engine = EasyOCREngine(lang_list=LANGUAGES[self._source_lang]["ocr_list"])
+        new_engine = self._create_ocr_engine()
         old = self.ocr_engine
         self.ocr_engine = new_engine
         if old is not None:
-            del old
-            import torch
-            torch.cuda.empty_cache()
+            self._dispose_ocr_engine(old)
 
-    def _on_lang_switch_done(self, future):
+    def _on_ocr_reload_done(self, future, done_status: str):
         self._switching_lang = False
         try:
             future.result()
-            self.status_var.set(f"已切换到 {self.lang_var.get()}")
+            self.status_var.set(done_status)
         except Exception as e:
-            self.status_var.set(f"语言切换失败: {e}")
+            self.status_var.set(f"OCR 切换失败: {e}")
         finally:
             self.lang_combo.configure(state="readonly")
+            self.ocr_combo.configure(state="readonly")
 
     def _on_pause_toggle(self):
         self._paused = not self._paused
@@ -595,7 +666,7 @@ class App:
             self.overlay = OverlayWindow(self.capture.width, self.capture.height)
             self.root.update()
 
-            self.ocr_engine = EasyOCREngine(lang_list=LANGUAGES[self._source_lang]["ocr_list"])
+            self.ocr_engine = self._create_ocr_engine()
             self.status_var.set("就绪 — 点击上方按钮框选翻译区域")
             self.select_btn.set_enabled(True)
         except Exception as e:
@@ -1071,6 +1142,9 @@ class App:
             self._focus_host = None
         if self.overlay:
             self.overlay.destroy()
+        if getattr(self, "ocr_engine", None) is not None:
+            self._dispose_ocr_engine(self.ocr_engine)
+            self.ocr_engine = None
         self._executor.shutdown(wait=False)
         self.root.destroy()
 
